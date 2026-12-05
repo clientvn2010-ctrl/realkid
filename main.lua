@@ -3058,9 +3058,13 @@ do
         end))
     end
 
-    -- Cleanup FloatForce when idle
+    -- Cleanup FloatForce when idle & keep SimulationRadius high so BringMob holds real server ownership
     RealKid.TrackConnection(RunService.RenderStepped:Connect(function()
         if not RealKid.IsAliveRun() then return end
+        local setHidden = RealKid.Genv and RealKid.Genv.sethiddenproperty
+        if type(setHidden) == "function" then
+            pcall(setHidden, LocalPlayer, "SimulationRadius", 5000)
+        end
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if hrp and hrp:FindFirstChild("FloatForce") and not TweenManager.currentTween and TweenManager.QuestClaimCount == 0 and not Nav.ToggleNoclip() then
@@ -3435,7 +3439,7 @@ do
         local best, bestDist = nil, math.huge
         for _, mob in ipairs(enemies:GetChildren()) do
             local match = (type(nameOrTable) == "table") and table.find(nameOrTable, mob.Name) or (mob.Name == nameOrTable)
-            if match and World.IsMobAlive(mob) then
+            if match and not mob:FindFirstChild("Ignored") and World.IsMobAlive(mob) then
                 local d = (mob.HumanoidRootPart.Position - hrp.Position).Magnitude
                 if d < bestDist then
                     bestDist = d
@@ -3468,7 +3472,7 @@ do
         if not enemies or not hrp then return nil end
         local best = nil
         for _, mob in ipairs(enemies:GetChildren()) do
-            if World.IsMobAlive(mob) then
+            if not mob:FindFirstChild("Ignored") and World.IsMobAlive(mob) then
                 local d = (mob.HumanoidRootPart.Position - hrp.Position).Magnitude
                 if d < radius then
                     radius = d
@@ -3522,31 +3526,34 @@ do
     end
 
     function Combat.TeleportSpawnMob(nameOrTable)
-        if type(nameOrTable) == "table" then
-            for _, n in ipairs(nameOrTable) do
-                local sp = Combat.DetectPartSpawnMob(n, true)
-                if sp then
-                    Nav.ToTarget(sp.CFrame * CFrame.new(0, 26, 0))
-                    return
-                end
-            end
-        else
-            local sp = Combat.DetectPartSpawnMob(nameOrTable, true)
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local list = (type(nameOrTable) == "table") and nameOrTable or { nameOrTable }
+        local visitedAny = false
+        for _, n in ipairs(list) do
+            local sp = Combat.DetectPartSpawnMob(n, true)
             if sp then
-                local char = LocalPlayer.Character
-                local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                if hrp and (sp.Position - hrp.Position).Magnitude <= 45 then
+                visitedAny = true
+                if hrp and (sp.Position - hrp.Position).Magnitude <= 55 then
                     local tag = Instance.new("IntValue")
                     tag.Name = "Ignored"
                     tag.Parent = sp
-                end
-                Nav.ToTarget(sp.CFrame * CFrame.new(0, 26, 0))
-            else
-                for _, sp2 in ipairs(Combat.TableMobSpawn) do
-                    if sp2:FindFirstChild("Ignored") then sp2.Ignored:Destroy() end
+                    task.delay(8, function()
+                        if tag and tag.Parent then tag:Destroy() end
+                    end)
+                else
+                    Nav.ToTarget(sp.CFrame * CFrame.new(0, 26, 0))
+                    return true
                 end
             end
         end
+        -- All spawns visited and empty: reset Ignored tags to start next cycle
+        if not visitedAny then
+            for _, sp2 in ipairs(Combat.TableMobSpawn) do
+                if sp2:FindFirstChild("Ignored") then sp2.Ignored:Destroy() end
+            end
+        end
+        return visitedAny
     end
 
     local function isNetworkOwnerNear(pos)
@@ -3560,11 +3567,17 @@ do
         return true
     end
 
+    local monitoredBringHealth = setmetatable({}, { __mode = "k" })
     function Combat.BringMob(targetMob)
         if Settings["Bring Mob"] == false or not targetMob or not World.IsMobAlive(targetMob) then return end
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return end
+
+        local setHidden = RealKid.Genv and RealKid.Genv.sethiddenproperty
+        if type(setHidden) == "function" then
+            pcall(setHidden, LocalPlayer, "SimulationRadius", 5000)
+        end
 
         -- Always anchor around the live targetMob position so brought mobs never drift out of attack range
         local anchorCF = targetMob.HumanoidRootPart.CFrame
@@ -3596,6 +3609,26 @@ do
                         mob.HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
                         mob.HumanoidRootPart.AssemblyAngularVelocity = Vector3.zero
                         mob.HumanoidRootPart.CFrame = anchorCF * CFrame.new(math.random(-2, 2), 0, math.random(-2, 2))
+                    end)
+                end
+                -- Watchdog for stalled/ghost mobs: if health never drops in 2.2s, mark Ignored & reset position
+                local hum = mob:FindFirstChildWhichIsA("Humanoid")
+                if hum and not monitoredBringHealth[mob] then
+                    monitoredBringHealth[mob] = true
+                    local startHp = hum.Health
+                    task.delay(2.2, function()
+                        monitoredBringHealth[mob] = nil
+                        if mob.Parent and hum.Parent and hum.Health > 0 and hum.Health >= startHp and not mob:FindFirstChild("Ignored") then
+                            pcall(function()
+                                mob.HumanoidRootPart.CFrame = mob.WorldPivot
+                            end)
+                            local tag = Instance.new("IntValue")
+                            tag.Name = "Ignored"
+                            tag.Parent = mob
+                            task.delay(10, function()
+                                if tag and tag.Parent then tag:Destroy() end
+                            end)
+                        end
                     end)
                 end
             end
@@ -4134,7 +4167,7 @@ do
             local mob = Combat.DetectMob(boneMobs)
             if mob then
                 engageMob(mob)
-            else
+            elseif not Combat.TeleportSpawnMob(boneMobs) then
                 Nav.ToTarget(CFrame.new(-9509.35, 165, 5535.16))
             end
             return
@@ -5290,7 +5323,7 @@ function RealKid.Modules.BuildStackAndItemsPages(Main, Loader)
 
     local function engageSimple(mob, yOff)
         if not mob or not World.IsMobAlive(mob) then return end
-        Nav.ToTarget(mob.HumanoidRootPart.CFrame * CFrame.new(0, yOff or 22, 0))
+        Nav.ToTarget(mob.HumanoidRootPart.CFrame * CFrame.new(0, yOff or 18, 0))
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if hrp and (hrp.Position - mob.HumanoidRootPart.Position).Magnitude <= 75 then
@@ -5576,8 +5609,13 @@ function RealKid.Modules.BuildStackAndItemsPages(Main, Loader)
 
         -- Collect Bone
         if Settings["Auto Collect Bone"] and World.IsSea3 then
-            local boneMob = Combat.DetectMob({ "Reborn Skeleton", "Demonic Soul", "Living Zombie", "Posessed Mummy" })
-            if boneMob then engageSimple(boneMob) else Nav.ToTarget(CFrame.new(-9509.35, 165, 5535.16)) end
+            local boneMobs = { "Reborn Skeleton", "Demonic Soul", "Living Zombie", "Posessed Mummy" }
+            local boneMob = Combat.DetectMob(boneMobs)
+            if boneMob then
+                engageSimple(boneMob)
+            elseif not Combat.TeleportSpawnMob(boneMobs) then
+                Nav.ToTarget(CFrame.new(-9509.35, 165, 5535.16))
+            end
             return
         end
 
