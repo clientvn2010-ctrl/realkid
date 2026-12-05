@@ -3307,7 +3307,7 @@ do
         if not lcr then return false end
 
         local now = os.clock()
-        if (now - lastFruitTap) < 0.12 then return true end
+        if (now - lastFruitTap) < 0.06 then return true end
         lastFruitTap = now
 
         if string.find(tool.Name, "Leopard", 1, true) or string.find(tool.Name, "Mammoth", 1, true) or string.find(tool.Name, "Dough", 1, true) then
@@ -5008,6 +5008,9 @@ function RealKid.Modules.BuildCorePages(Main, Loader)
     SecSetFarm.CreateToggle({ Title = "Attack No Animation ", Default = Config.Get("Attack No Animation ", true) }, function(on)
         Config.Save("Attack No Animation ", on)
     end)
+    SecSetFarm.CreateToggle({ Title = "Fast Attack", Default = Config.Get("Fast Attack", true) }, function(on)
+        Config.Save("Fast Attack", on)
+    end)
     SecSetFarm.CreateToggle({ Title = "Kill Aura Only Raid And Volcano", Default = Config.Get("Kill Aura Only Raid And Volcano", false) }, function(on)
         Config.Save("Kill Aura Only Raid And Volcano", on)
     end)
@@ -5120,7 +5123,22 @@ function RealKid.Modules.BuildCorePages(Main, Loader)
     end)
 
     local lastKillAuraAt = 0
-    RealKid.SpawnLoop("AutoClickAndDragonStorm", 0.08, function()
+    RealKid.SpawnLoop("FastAttackRunner", 0.02, function()
+        if Settings["Fast Attack"] == false then return end
+        local mob = RealKid.Genv.SmartMob
+        if not mob or not World.IsMobAlive(mob) then return end
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp and (hrp.Position - mob.HumanoidRootPart.Position).Magnitude <= 85 then
+            local activeWeapon = Settings["Select Weapon"] or "Melee"
+            if activeWeapon == "Blox Fruit" then
+                if Combat.UseFruitM1(mob) then return end
+            end
+            Combat.AttackFunction(80, mob)
+        end
+    end)
+
+    RealKid.SpawnLoop("AutoClickAndDragonStorm", 0.05, function()
         if Settings["Auto Click"] then
             local fruit = Combat.NameWeapon("Blox Fruit")
             if fruit and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild(fruit) then
@@ -5303,7 +5321,7 @@ function RealKid.Modules.BuildCorePages(Main, Loader)
         end
     end)
 
-    RealKid.SpawnLoop("MainFarmLoop", 0.05, function()
+    RealKid.SpawnLoop("MainFarmLoop", 0.02, function()
         if Settings["Start Farm"] then
             Farm.RunTick()
         end
@@ -5517,7 +5535,7 @@ function RealKid.Modules.BuildStackAndItemsPages(Main, Loader)
         return best
     end
 
-    RealKid.SpawnLoop("StackFarmingRunner", 0.15, function()
+    RealKid.SpawnLoop("StackFarmingRunner", 0.06, function()
         local lvl = World.GetLevel()
 
         -- Auto New World (Sea 1 -> Sea 2)
@@ -6061,7 +6079,7 @@ function RealKid.Modules.BuildRaidSeaRaceMiscPages(Main, Loader)
     SecFruit.CreateToggle({ Title = "Auto Store Fruit", Default = Config.Get("Auto Store Fruit", false) }, function(on) Config.Save("Auto Store Fruit", on) end)
     SecFruit.CreateToggle({ Title = "Auto Close Gacha UI", Default = Config.Get("Auto Close Gacha UI", false) }, function(on) Config.Save("Auto Close Gacha UI", on) end)
 
-    RealKid.SpawnLoop("RaidAndFruitRunner", 0.2, function()
+    RealKid.SpawnLoop("RaidAndFruitRunner", 0.06, function()
         -- Auto Close Gacha UI
         if Settings["Auto Close Gacha UI"] then
             local pg = LocalPlayer:FindFirstChild("PlayerGui")
