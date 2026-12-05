@@ -410,11 +410,32 @@ do
         return tw
     end
 
-    local function makeDraggable(handle, target)
+    local function bindAutoCanvas(scroll, layout, extraPad)
+        if not scroll or not layout then return end
+        local pad = extraPad or 8
+        local function refresh()
+            scroll.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + pad)
+        end
+        RealKid.TrackConnection(layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(refresh))
+        task.defer(refresh)
+    end
+
+    local function makeDraggable(handle, target, ignoreButtons)
         local dragging = false
         local dragStart, startPos, dragInput
         RealKid.TrackConnection(handle.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                if ignoreButtons then
+                    for _, btn in ipairs(ignoreButtons) do
+                        if btn and btn.Visible then
+                            local p, s = btn.AbsolutePosition, btn.AbsoluteSize
+                            local ix, iy = input.Position.X, input.Position.Y
+                            if ix >= p.X and ix <= p.X + s.X and iy >= p.Y and iy <= p.Y + s.Y then
+                                return
+                            end
+                        end
+                    end
+                end
                 dragging = true
                 dragStart = input.Position
                 startPos = target.Position
@@ -708,7 +729,7 @@ do
         }, header)
         create("UICorner", { CornerRadius = UDim.new(0, 7) }, hideBtn)
 
-        makeDraggable(header, root)
+        makeDraggable(header, root, { minBtn, hideBtn })
 
         -- Sidebar
         local sidebar = create("Frame", {
@@ -732,9 +753,10 @@ do
             ScrollBarThickness = 2,
             ScrollBarImageColor3 = Theme.Border,
             CanvasSize = UDim2.new(0, 0, 0, 0),
-            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            Active = true,
         }, sidebar)
-        create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, tabScroll)
+        local tabLayout = create("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, tabScroll)
+        bindAutoCanvas(tabScroll, tabLayout, 10)
 
         -- Content area
         local contentArea = create("Frame", {
@@ -833,16 +855,17 @@ do
                 ScrollBarThickness = 3,
                 ScrollBarImageColor3 = Theme.Border,
                 CanvasSize = UDim2.new(0, 0, 0, 0),
-                AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                Active = true,
                 Visible = false,
             }, contentArea)
             create("UIPadding", {
                 PaddingTop = UDim.new(0, 12),
-                PaddingBottom = UDim.new(0, 14),
+                PaddingBottom = UDim.new(0, 16),
                 PaddingLeft = UDim.new(0, 14),
                 PaddingRight = UDim.new(0, 14),
             }, pageFrame)
-            create("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, pageFrame)
+            local pageLayout = create("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, pageFrame)
+            bindAutoCanvas(pageFrame, pageLayout, 28)
 
             create("TextLabel", {
                 Size = UDim2.new(1, 0, 0, 22),
@@ -1314,16 +1337,17 @@ do
                     end
 
                     local itemsHolder = create("ScrollingFrame", {
-                        Size = UDim2.new(1, 0, 0, 140),
+                        Size = UDim2.new(1, 0, 0, 150),
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0,
                         ScrollBarThickness = 2,
                         ScrollBarImageColor3 = Theme.Border,
                         CanvasSize = UDim2.new(0, 0, 0, 0),
-                        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                        Active = true,
                         LayoutOrder = 1,
                     }, dropPanel)
-                    create("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, itemsHolder)
+                    local itemsLayout = create("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, itemsHolder)
+                    bindAutoCanvas(itemsHolder, itemsLayout, 6)
 
                     local function updateSummary()
                         if isSliderMode then
@@ -1607,7 +1631,7 @@ do
 
     function World.GetMainGui()
         local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
-        return pg and pg:FindFirstChild("Main")
+        return pg and (pg:FindFirstChild("Main") or pg:FindFirstChild("Main (minimal)"))
     end
 
     function World.IsMobAlive(mob)
@@ -3776,10 +3800,26 @@ do
         RealKid.Genv.questpoint = Quest.QuestPoints
     end
 
+    local lastQuestClaimedAt = 0
+    local questSeenUntil = 0
+
+    local function getActiveQuestData()
+        local _, gMod = getQuestModules()
+        local qd = gMod and gMod.Data and gMod.Data.QuestData
+        if type(qd) == "table" and type(qd.Task) == "table" then
+            local mobName, remaining = next(qd.Task)
+            if mobName ~= nil and (tonumber(remaining) or 1) > 0 then
+                return qd, tostring(mobName), tonumber(remaining) or 1
+            end
+        end
+        return nil, nil, 0
+    end
+
     function Quest.GetQuestText()
         local pg = LocalPlayer:FindFirstChild("PlayerGui")
         if not pg then return "" end
-        local mainQuest = pg:FindFirstChild("Main") and pg.Main:FindFirstChild("Quest")
+        local mainGui = pg:FindFirstChild("Main") or pg:FindFirstChild("Main (minimal)")
+        local mainQuest = mainGui and mainGui:FindFirstChild("Quest")
         if mainQuest and mainQuest.Visible then
             local title = mainQuest:FindFirstChild("Container")
                 and mainQuest.Container:FindFirstChild("QuestTitle")
@@ -3790,39 +3830,63 @@ do
         end
         local tracked = pg:FindFirstChild("TrackedQuestFrame")
         if tracked then
-            local parts = {}
-            for _, d in ipairs(tracked:GetDescendants()) do
-                if d:IsA("TextLabel") and d.Text ~= "" then
-                    table.insert(parts, d.Text)
+            local isVisible = (tracked:IsA("ScreenGui") and tracked.Enabled)
+                or (tracked:IsA("GuiObject") and tracked.Visible)
+            local fr = tracked:FindFirstChild("Frame")
+            if isVisible and fr and fr.Visible then
+                local hdr = fr:FindFirstChild("header")
+                if hdr then
+                    if (hdr:IsA("TextLabel") or hdr:IsA("TextButton")) and hdr.Text ~= "" then
+                        return hdr.Text
+                    end
+                    for _, d in ipairs(hdr:GetDescendants()) do
+                        if d:IsA("TextLabel") and d.Text ~= "" then
+                            return d.Text
+                        end
+                    end
                 end
+                local parts = {}
+                for _, d in ipairs(fr:GetDescendants()) do
+                    if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
+                        table.insert(parts, d.Text)
+                    end
+                end
+                return table.concat(parts, " ")
             end
-            return table.concat(parts, " ")
         end
         return ""
     end
 
     function Quest.HasActiveQuest()
-        local _, gMod = getQuestModules()
-        if gMod and gMod.Data and gMod.Data.QuestData ~= nil then
+        local _, activeMob = getActiveQuestData()
+        if activeMob or Quest.GetQuestText() ~= "" then
+            questSeenUntil = os.clock() + 1.0
             return true
         end
-        return Quest.GetQuestText() ~= ""
+        -- Grace window right after StartQuest or UI flicker while QuestData replicates
+        if os.clock() < questSeenUntil or (os.clock() - lastQuestClaimedAt) < 2.0 then
+            return true
+        end
+        return false
     end
 
     function Quest.GetBestQuestForLevel(level)
         local qMod, gMod = getQuestModules()
         level = level or World.GetLevel()
 
+        local _, activeMob = getActiveQuestData()
+        local qText = Quest.GetQuestText()
+
         if World.IsSea2 and level >= 1450 then
-            return { Level = 1450, QuestName = "ForgottenQuest", Id = 2, Mob = "Water Fighter", Pos = Quest.QuestPoints.ForgottenQuest or CFrame.new(-3054, 237, -10148) }
+            return { Level = 1450, QuestName = "ForgottenQuest", Id = 2, Mob = activeMob or "Water Fighter", Pos = Quest.QuestPoints.ForgottenQuest or CFrame.new(-3054, 237, -10148) }
         end
         if World.IsSea1 and level >= 700 then
-            return { Level = 625, QuestName = "FountainQuest", Id = 2, Mob = "Galley Captain", Pos = Quest.QuestPoints.FountainQuest or CFrame.new(5259, 38, 4050) }
+            return { Level = 625, QuestName = "FountainQuest", Id = 2, Mob = activeMob or "Galley Captain", Pos = Quest.QuestPoints.FountainQuest or CFrame.new(5259, 38, 4050) }
         end
 
         if qMod and gMod and gMod.Data and gMod.Data.NPCList then
-            local activeTask = gMod.Data.QuestData and gMod.Data.QuestData.Task and next(gMod.Data.QuestData.Task)
             local best, bestLv = nil, 0
+            local activeMatch = nil
             for _, npcInfo in pairs(gMod.Data.NPCList) do
                 if npcInfo.Levels and not table.find(Quest.BlacklistedQuests, npcInfo.InternalQuestName) then
                     local qTable = qMod[npcInfo.InternalQuestName]
@@ -3831,6 +3895,25 @@ do
                             local entry = qTable[qId]
                             if entry and entry.LevelReq == reqLv and entry.Task then
                                 local mobName, mobCount = next(entry.Task)
+                                if activeMob and mobName == activeMob then
+                                    activeMatch = {
+                                        Level = reqLv,
+                                        Name = npcInfo.NPCName,
+                                        QuestName = npcInfo.InternalQuestName,
+                                        Pos = npcInfo.Position,
+                                        Id = qId,
+                                        Mob = mobName,
+                                    }
+                                elseif (not activeMatch) and qText ~= "" and mobName and string.find(qText, mobName, 1, true) then
+                                    activeMatch = {
+                                        Level = reqLv,
+                                        Name = npcInfo.NPCName,
+                                        QuestName = npcInfo.InternalQuestName,
+                                        Pos = npcInfo.Position,
+                                        Id = qId,
+                                        Mob = mobName,
+                                    }
+                                end
                                 if mobCount and mobCount > 1 and reqLv <= level and reqLv >= bestLv then
                                     bestLv = reqLv
                                     best = {
@@ -3841,24 +3924,18 @@ do
                                         Id = qId,
                                         Mob = mobName,
                                     }
-                                    if activeTask == mobName and qId > 1 and qTable[qId - 1] and qTable[qId - 1].Task then
-                                        local altMob, altCnt = next(qTable[qId - 1].Task)
-                                        if altMob and altMob ~= activeTask and altCnt and altCnt > 1 then
-                                            best.Mob = altMob
-                                            best.Id = qId - 1
-                                        end
-                                    end
                                 end
                             end
                         end
                     end
                 end
             end
+            if activeMatch then return activeMatch end
             if best then return best end
         end
 
         -- Fallback Sea 1 starter
-        return { Level = 1, QuestName = "BanditQuest1", Id = 1, Mob = "Bandit", Pos = CFrame.new(1059, 15, 1550) }
+        return { Level = 1, QuestName = "BanditQuest1", Id = 1, Mob = activeMob or "Bandit", Pos = CFrame.new(1059, 15, 1550) }
     end
 
     function Quest.TakeQuest(questInfo)
@@ -3871,13 +3948,23 @@ do
         if not hrp or not hum or hum.Health <= 0 then return false end
 
         local targetPos = (typeof(questInfo.Pos) == "CFrame") and questInfo.Pos.Position or questInfo.Pos
-        if (targetPos - hrp.Position).Magnitude <= 10 then
+        if (targetPos - hrp.Position).Magnitude <= 14 then
+            Nav.TweenManager.CancelTweenOnly()
             Nav.EnsureFloatForce(hrp)
             Nav.TweenManager.QuestClaimCount = Nav.TweenManager.QuestClaimCount + 1
+            lastQuestClaimedAt = os.clock()
             pcall(function()
                 World.CommF("StartQuest", tostring(questInfo.QuestName), questInfo.Id)
             end)
-            task.wait(0.35)
+            -- Wait briefly for QuestData / Quest GUI to replicate before moving to mobs
+            local deadline = os.clock() + 1.2
+            while os.clock() < deadline do
+                local _, activeMob = getActiveQuestData()
+                if activeMob or Quest.GetQuestText() ~= "" then
+                    break
+                end
+                task.wait(0.1)
+            end
             Nav.TweenManager.QuestClaimCount = math.max(0, Nav.TweenManager.QuestClaimCount - 1)
             return true
         else
@@ -3946,8 +4033,10 @@ do
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if hrp and (hrp.Position - mob.HumanoidRootPart.Position).Magnitude <= 55 then
-            mob.HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
-            mob.HumanoidRootPart.AssemblyAngularVelocity = Vector3.zero
+            pcall(function()
+                mob.HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+                mob.HumanoidRootPart.AssemblyAngularVelocity = Vector3.zero
+            end)
             Combat.BringMob(mob)
             Combat.FarmMastery(mob)
             if Settings["Use Skills + M1"] then
