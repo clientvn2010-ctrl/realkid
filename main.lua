@@ -377,19 +377,55 @@ do
     local LocalPlayer = RealKid.Player
 
     local Theme = {
-        Bg = Color3.fromRGB(13, 16, 23),
-        Sidebar = Color3.fromRGB(17, 21, 31),
-        Card = Color3.fromRGB(22, 27, 39),
-        CardHover = Color3.fromRGB(30, 36, 52),
-        Control = Color3.fromRGB(28, 34, 48),
-        Border = Color3.fromRGB(46, 55, 76),
-        Accent = Color3.fromRGB(245, 184, 65),
-        AccentDark = Color3.fromRGB(185, 128, 28),
-        Text = Color3.fromRGB(241, 245, 252),
-        Muted = Color3.fromRGB(148, 163, 184),
+        Bg = Color3.fromRGB(10, 11, 15),
+        Sidebar = Color3.fromRGB(14, 16, 22),
+        Card = Color3.fromRGB(18, 20, 28),
+        CardHover = Color3.fromRGB(32, 36, 50),
+        Control = Color3.fromRGB(24, 27, 37),
+        Border = Color3.fromRGB(38, 43, 58),
+        Accent = Color3.fromRGB(245, 175, 45),
+        AccentDark = Color3.fromRGB(185, 122, 24),
+        Text = Color3.fromRGB(244, 246, 250),
+        Muted = Color3.fromRGB(142, 152, 172),
         Success = Color3.fromRGB(52, 211, 153),
         Danger = Color3.fromRGB(239, 68, 68),
     }
+
+    local ICON_URL = "https://raw.githubusercontent.com/clientvn2010-ctrl/realkid/refs/heads/main/icon.jpg"
+    local ICON_FILE = RealKid.Folder .. "/cheems_icon.jpg"
+    local cachedIconAsset = nil
+    local function resolveHubIconAsync(cb)
+        if cachedIconAsset then
+            cb(cachedIconAsset)
+            return
+        end
+        task.spawn(function()
+            local assetId = "rbxassetid://6882679710"
+            local getAsset = (RealKid.Genv and (RealKid.Genv.getcustomasset or RealKid.Genv.getsynasset)) or _G.getcustomasset or _G.getsynasset
+            local isFileFn = (RealKid.Genv and RealKid.Genv.isfile) or _G.isfile
+            if type(getAsset) == "function" and type(writefile) == "function" and type(isFileFn) == "function" then
+                pcall(function()
+                    if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder(RealKid.Folder) then
+                        makefolder(RealKid.Folder)
+                    end
+                    if not isFileFn(ICON_FILE) then
+                        local bytes = game:HttpGet(ICON_URL)
+                        if type(bytes) == "string" and #bytes > 100 then
+                            writefile(ICON_FILE, bytes)
+                        end
+                    end
+                    if isFileFn(ICON_FILE) then
+                        local custom = getAsset(ICON_FILE)
+                        if custom and custom ~= "" then
+                            assetId = custom
+                        end
+                    end
+                end)
+            end
+            cachedIconAsset = assetId
+            cb(assetId)
+        end)
+    end
 
     local function create(className, props, parent)
         local inst = Instance.new(className)
@@ -634,20 +670,20 @@ do
             Name = "MainFrame",
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.new(0.5, 0, 0.5, 0),
-            Size = UDim2.new(0, 680, 0, 440),
+            Size = UDim2.new(0, 740, 0, 480),
             BackgroundColor3 = Theme.Bg,
             BorderSizePixel = 0,
             ClipsDescendants = true,
             Active = true,
         }, screen)
-        create("UICorner", { CornerRadius = UDim.new(0, 14) }, root)
+        create("UICorner", { CornerRadius = UDim.new(0, 12) }, root)
         create("UIStroke", { Color = Theme.Border, Thickness = 1.2 }, root)
 
         local uiScale = create("UIScale", { Scale = 1 }, root)
         local function updateScale()
             local cam = workspace.CurrentCamera
             local vs = cam and cam.ViewportSize or Vector2.new(1280, 720)
-            uiScale.Scale = math.clamp(math.min(vs.X / 740, vs.Y / 490), 0.55, 1.05)
+            uiScale.Scale = math.clamp(math.min(vs.X / 800, vs.Y / 530), 0.58, 1.05)
         end
         updateScale()
         if workspace.CurrentCamera then
@@ -668,24 +704,38 @@ do
         }, header)
 
         local badge = create("Frame", {
-            Position = UDim2.new(0, 12, 0.5, -14),
-            Size = UDim2.new(0, 28, 0, 28),
-            BackgroundColor3 = Theme.Accent,
+            Position = UDim2.new(0, 12, 0.5, -15),
+            Size = UDim2.new(0, 30, 0, 30),
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
             BorderSizePixel = 0,
+            ClipsDescendants = true,
         }, header)
         create("UICorner", { CornerRadius = UDim.new(0, 8) }, badge)
-        create("TextLabel", {
+        create("UIStroke", { Color = Theme.Accent, Thickness = 1.2, Transparency = 0.2 }, badge)
+        local badgeImg = create("ImageLabel", {
             Size = UDim2.new(1, 0, 1, 0),
             BackgroundTransparency = 1,
-            Text = "RK",
+            Image = "",
+            ScaleType = Enum.ScaleType.Crop,
+        }, badge)
+        local badgeFallback = create("TextLabel", {
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundTransparency = 1,
+            Text = "HP",
             Font = Enum.Font.GothamBold,
-            TextSize = 13,
+            TextSize = 12,
             TextColor3 = Theme.Bg,
         }, badge)
+        resolveHubIconAsync(function(assetId)
+            if badgeImg and badgeImg.Parent then
+                badgeImg.Image = assetId
+                badgeFallback.Visible = false
+            end
+        end)
 
         create("TextLabel", {
-            Position = UDim2.new(0, 48, 0, 7),
-            Size = UDim2.new(0, 340, 0, 18),
+            Position = UDim2.new(0, 52, 0, 7),
+            Size = UDim2.new(0, 360, 0, 18),
             BackgroundTransparency = 1,
             Text = tostring(cfg.Title or RealKid.Name),
             Font = Enum.Font.GothamBold,
@@ -694,13 +744,13 @@ do
             TextXAlignment = Enum.TextXAlignment.Left,
         }, header)
         create("TextLabel", {
-            Position = UDim2.new(0, 48, 0, 25),
-            Size = UDim2.new(0, 340, 0, 15),
+            Position = UDim2.new(0, 52, 0, 26),
+            Size = UDim2.new(0, 360, 0, 14),
             BackgroundTransparency = 1,
-            Text = tostring(cfg.Desc or "Blox Fruits • Complete Hub"),
-            Font = Enum.Font.Gotham,
-            TextSize = 11,
-            TextColor3 = Theme.Muted,
+            Text = tostring(cfg.Desc or "BLOX FRUITS"),
+            Font = Enum.Font.GothamSemibold,
+            TextSize = 10,
+            TextColor3 = Theme.Accent,
             TextXAlignment = Enum.TextXAlignment.Left,
         }, header)
 
@@ -779,19 +829,31 @@ do
             DisplayOrder = 550,
             AutoLocalize = false,
         }, parent)
-        local floatBtn = create("TextButton", {
-            Position = UDim2.new(0, 18, 0.5, -22),
-            Size = UDim2.new(0, 44, 0, 44),
-            BackgroundColor3 = Theme.Bg,
+        local floatBtn = create("ImageButton", {
+            Position = UDim2.new(0, 18, 0.5, -24),
+            Size = UDim2.new(0, 48, 0, 48),
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
             BorderSizePixel = 0,
-            Text = "RK",
-            Font = Enum.Font.GothamBold,
-            TextSize = 15,
-            TextColor3 = Theme.Accent,
+            Image = "",
+            ScaleType = Enum.ScaleType.Crop,
             AutoButtonColor = false,
         }, floatGui)
-        create("UICorner", { CornerRadius = UDim.new(0, 12) }, floatBtn)
-        create("UIStroke", { Color = Theme.Accent, Thickness = 1.4, Transparency = 0.25 }, floatBtn)
+        create("UICorner", { CornerRadius = UDim.new(0, 14) }, floatBtn)
+        create("UIStroke", { Color = Theme.Accent, Thickness = 1.6, Transparency = 0.15 }, floatBtn)
+        local floatFallback = create("TextLabel", {
+            Size = UDim2.new(1, 0, 1, 0),
+            BackgroundTransparency = 1,
+            Text = "HP",
+            Font = Enum.Font.GothamBold,
+            TextSize = 15,
+            TextColor3 = Theme.Bg,
+        }, floatBtn)
+        resolveHubIconAsync(function(assetId)
+            if floatBtn and floatBtn.Parent then
+                floatBtn.Image = assetId
+                floatFallback.Visible = false
+            end
+        end)
         makeDraggable(floatBtn, floatBtn)
 
         local uiOpen = true
@@ -810,7 +872,7 @@ do
             minimized = not minimized
             sidebar.Visible = not minimized
             contentArea.Visible = not minimized
-            tweenObj(root, 0.18, { Size = minimized and UDim2.new(0, 680, 0, 48) or UDim2.new(0, 680, 0, 440) })
+            tweenObj(root, 0.18, { Size = minimized and UDim2.new(0, 740, 0, 48) or UDim2.new(0, 740, 0, 480) })
         end)
         RealKid.TrackConnection(UserInputService.InputBegan:Connect(function(input, gp)
             if not gp and (input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.Insert) then
@@ -6714,7 +6776,7 @@ do
     Loader.SetProgress(5, "Initializing Core")
     local Main = RealKid.UI.CreateMain({
         Title = "Trần Hải Phong",
-        Desc = "Blox Fruits • Complete Edition",
+        Desc = "BLOX FRUITS • HUB",
     })
     RealKid.Quest.BuildQuestPoints()
     RealKid.Modules.BuildCorePages(Main, Loader)
