@@ -11,7 +11,7 @@ if not game:IsLoaded() then
 end
 
 local RealKid = {
-    Name = "RealKid Hub",
+    Name = "Trần Hải Phong",
     Version = "v2.0",
     Folder = "RealKidHub",
     RunId = os.clock(),
@@ -6693,7 +6693,7 @@ do
     local Loader = RealKid.UI.ShowLoadingPill()
     Loader.SetProgress(5, "Initializing Core")
     local Main = RealKid.UI.CreateMain({
-        Title = "RealKid Hub",
+        Title = "Trần Hải Phong",
         Desc = "Blox Fruits • Complete Edition",
     })
     RealKid.Quest.BuildQuestPoints()
