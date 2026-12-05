@@ -3205,7 +3205,7 @@ do
     end
 
     local comboIndex = 0
-    function Combat.AttackFunction(range)
+    function Combat.AttackFunction(range, fallbackTarget)
         local char = LocalPlayer.Character
         local stun = char and char:FindFirstChild("Stun")
         if stun and stun.Value ~= 0 then return end
@@ -3213,7 +3213,18 @@ do
         local regHit = World.GetNetRemote("RE/RegisterHit")
         if not regAtk or not regHit then return end
 
-        local targets = Combat.AttackAOE(range or 60, false)
+        local atkRange = range or 75
+        local targets = Combat.AttackAOE(atkRange, false)
+        if (not targets or #targets == 0) and fallbackTarget and World.IsMobAlive(fallbackTarget) then
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local tRoot = fallbackTarget:FindFirstChild("HumanoidRootPart")
+            if hrp and tRoot and (hrp.Position - tRoot.Position).Magnitude <= (atkRange + 15) then
+                local hitPart = fallbackTarget:FindFirstChild("Head")
+                    or fallbackTarget:FindFirstChild("UpperTorso")
+                    or tRoot
+                targets = { { fallbackTarget, hitPart } }
+            end
+        end
         if not targets or #targets == 0 then return end
 
         local primary = table.remove(targets, 1)
@@ -3413,7 +3424,7 @@ do
         if activeWeapon == "Blox Fruit" and Combat.UseFruitM1(target) then
             return
         end
-        Combat.AttackFunction(extendedRange and 250 or 75)
+        Combat.AttackFunction(extendedRange and 250 or 75, target)
     end
 
     function Combat.DetectMob(nameOrTable)
@@ -3549,19 +3560,14 @@ do
         return true
     end
 
-    local lastBringMob, lastBringCFrame = nil, nil
     function Combat.BringMob(targetMob)
         if Settings["Bring Mob"] == false or not targetMob or not World.IsMobAlive(targetMob) then return end
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return end
 
-        -- Anchor around the current target mob so we never drag it away or wait for a full pack
-        if lastBringMob ~= targetMob or not lastBringCFrame then
-            lastBringMob = targetMob
-            lastBringCFrame = targetMob.HumanoidRootPart.CFrame
-        end
-
+        -- Always anchor around the live targetMob position so brought mobs never drift out of attack range
+        local anchorCF = targetMob.HumanoidRootPart.CFrame
         local maxCount = tonumber(Settings["Bring Mob Count"]) or 3
         local bringRange = (maxCount > 2) and 350 or 220
         if World.GetRace() == "Cyborg" and char:FindFirstChild("RaceTransformed") and char.RaceTransformed.Value then
@@ -3573,20 +3579,24 @@ do
         if enemies then
             for _, mob in ipairs(enemies:GetChildren()) do
                 if mob ~= targetMob and mob.Name == targetMob.Name and not mob:FindFirstChild("Ignored") and World.IsMobAlive(mob) then
-                    if isNetworkOwnerNear(mob.HumanoidRootPart.Position) and (mob.HumanoidRootPart.Position - lastBringCFrame.Position).Magnitude <= bringRange and #list < maxCount then
+                    if isNetworkOwnerNear(mob.HumanoidRootPart.Position) and (mob.HumanoidRootPart.Position - anchorCF.Position).Magnitude <= bringRange and #list < maxCount then
                         table.insert(list, mob)
                     end
                 end
             end
         end
 
-        if #list >= 1 and (hrp.Position - targetMob.HumanoidRootPart.Position).Magnitude <= 75 and isNetworkOwnerNear(hrp.Position) then
+        if #list >= 1 and (hrp.Position - anchorCF.Position).Magnitude <= 85 and isNetworkOwnerNear(hrp.Position) then
             for _, mob in ipairs(list) do
                 for _, part in ipairs(mob:GetDescendants()) do
                     if part:IsA("BasePart") then part.CanCollide = false end
                 end
                 if mob ~= targetMob and isNetworkOwnerNear(mob.HumanoidRootPart.Position) then
-                    mob.HumanoidRootPart.CFrame = lastBringCFrame * CFrame.new(math.random(-2, 2), 0, math.random(-2, 2))
+                    pcall(function()
+                        mob.HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+                        mob.HumanoidRootPart.AssemblyAngularVelocity = Vector3.zero
+                        mob.HumanoidRootPart.CFrame = anchorCF * CFrame.new(math.random(-2, 2), 0, math.random(-2, 2))
+                    end)
                 end
             end
         end
@@ -4063,7 +4073,7 @@ do
 
     local function engageMob(mob)
         if not mob or not World.IsMobAlive(mob) then return end
-        local yOff = tonumber(RealKid.Genv.YPosFruit) or 22
+        local yOff = tonumber(RealKid.Genv.YPosFruit) or 18
         local targetCF = mob.HumanoidRootPart.CFrame * CFrame.new(0, yOff, 0)
         Nav.ToTarget(targetCF)
         local char = LocalPlayer.Character
