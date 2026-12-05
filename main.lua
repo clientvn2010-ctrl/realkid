@@ -3409,7 +3409,7 @@ do
         if activeWeapon == "Blox Fruit" and Combat.UseFruitM1(target) then
             return
         end
-        Combat.AttackFunction(extendedRange and 250 or 60)
+        Combat.AttackFunction(extendedRange and 250 or 75)
     end
 
     function Combat.DetectMob(nameOrTable)
@@ -3511,7 +3511,7 @@ do
             for _, n in ipairs(nameOrTable) do
                 local sp = Combat.DetectPartSpawnMob(n, true)
                 if sp then
-                    Nav.ToTarget(sp.CFrame * CFrame.new(0, 60, 0))
+                    Nav.ToTarget(sp.CFrame * CFrame.new(0, 26, 0))
                     return
                 end
             end
@@ -3520,12 +3520,12 @@ do
             if sp then
                 local char = LocalPlayer.Character
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                if hrp and (sp.Position - hrp.Position).Magnitude <= 100 then
+                if hrp and (sp.Position - hrp.Position).Magnitude <= 45 then
                     local tag = Instance.new("IntValue")
                     tag.Name = "Ignored"
                     tag.Parent = sp
                 end
-                Nav.ToTarget(sp.CFrame * CFrame.new(0, 60, 0))
+                Nav.ToTarget(sp.CFrame * CFrame.new(0, 26, 0))
             else
                 for _, sp2 in ipairs(Combat.TableMobSpawn) do
                     if sp2:FindFirstChild("Ignored") then sp2.Ignored:Destroy() end
@@ -3552,18 +3552,14 @@ do
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then return end
 
-        if lastBringMob ~= targetMob then
+        -- Anchor around the current target mob so we never drag it away or wait for a full pack
+        if lastBringMob ~= targetMob or not lastBringCFrame then
             lastBringMob = targetMob
-            local sp = Combat.DetectPartSpawnMob(targetMob.Name, false)
-            lastBringCFrame = (sp and sp.CFrame) or targetMob.HumanoidRootPart.CFrame
-            if World.GetRace() == "Cyborg" and char:FindFirstChild("RaceTransformed") and char.RaceTransformed.Value then
-                lastBringCFrame = Combat.GetCenter(targetMob.Name) or lastBringCFrame
-            end
+            lastBringCFrame = targetMob.HumanoidRootPart.CFrame
         end
-        if not lastBringCFrame then return end
 
-        local maxCount = tonumber(Settings["Bring Mob Count"]) or 2
-        local bringRange = (maxCount > 2) and 350 or 200
+        local maxCount = tonumber(Settings["Bring Mob Count"]) or 3
+        local bringRange = (maxCount > 2) and 350 or 220
         if World.GetRace() == "Cyborg" and char:FindFirstChild("RaceTransformed") and char.RaceTransformed.Value then
             bringRange, maxCount = 300, 6
         end
@@ -3580,13 +3576,13 @@ do
             end
         end
 
-        if #list >= 2 and (hrp.Position - targetMob.HumanoidRootPart.Position).Magnitude <= 55 and isNetworkOwnerNear(hrp.Position) then
+        if #list >= 1 and (hrp.Position - targetMob.HumanoidRootPart.Position).Magnitude <= 75 and isNetworkOwnerNear(hrp.Position) then
             for _, mob in ipairs(list) do
                 for _, part in ipairs(mob:GetDescendants()) do
                     if part:IsA("BasePart") then part.CanCollide = false end
                 end
-                if isNetworkOwnerNear(mob.HumanoidRootPart.Position) then
-                    mob.HumanoidRootPart.CFrame = lastBringCFrame * CFrame.new(0, math.random(0, 2), math.random(0, 2))
+                if mob ~= targetMob and isNetworkOwnerNear(mob.HumanoidRootPart.Position) then
+                    mob.HumanoidRootPart.CFrame = lastBringCFrame * CFrame.new(math.random(-2, 2), 0, math.random(-2, 2))
                 end
             end
         end
@@ -3806,13 +3802,17 @@ do
     local function getActiveQuestData()
         local _, gMod = getQuestModules()
         local qd = gMod and gMod.Data and gMod.Data.QuestData
-        if type(qd) == "table" and type(qd.Task) == "table" then
+        if type(qd) ~= "table" or next(qd) == nil then
+            return nil, nil, 0
+        end
+        if type(qd.Task) == "table" then
             local mobName, remaining = next(qd.Task)
             if mobName ~= nil and (tonumber(remaining) or 1) > 0 then
                 return qd, tostring(mobName), tonumber(remaining) or 1
             end
         end
-        return nil, nil, 0
+        -- QuestData is non-empty table even if Task key differs in newer updates
+        return qd, nil, 1
     end
 
     function Quest.GetQuestText()
@@ -3821,50 +3821,67 @@ do
         local mainGui = pg:FindFirstChild("Main") or pg:FindFirstChild("Main (minimal)")
         local mainQuest = mainGui and mainGui:FindFirstChild("Quest")
         if mainQuest and mainQuest.Visible then
-            local title = mainQuest:FindFirstChild("Container")
-                and mainQuest.Container:FindFirstChild("QuestTitle")
-                and mainQuest.Container.QuestTitle:FindFirstChild("Title")
+            local container = mainQuest:FindFirstChild("Container")
+            local title = container
+                and container:FindFirstChild("QuestTitle")
+                and container.QuestTitle:FindFirstChild("Title")
             if title and title.Text ~= "" then
                 return title.Text
+            end
+            if container then
+                for _, d in ipairs(container:GetDescendants()) do
+                    if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
+                        return d.Text
+                    end
+                end
             end
         end
         local tracked = pg:FindFirstChild("TrackedQuestFrame")
         if tracked then
-            local isVisible = (tracked:IsA("ScreenGui") and tracked.Enabled)
-                or (tracked:IsA("GuiObject") and tracked.Visible)
-            local fr = tracked:FindFirstChild("Frame")
-            if isVisible and fr and fr.Visible then
-                local hdr = fr:FindFirstChild("header")
-                if hdr then
-                    if (hdr:IsA("TextLabel") or hdr:IsA("TextButton")) and hdr.Text ~= "" then
-                        return hdr.Text
-                    end
-                    for _, d in ipairs(hdr:GetDescendants()) do
-                        if d:IsA("TextLabel") and d.Text ~= "" then
-                            return d.Text
+            local isEnabled = (not tracked:IsA("ScreenGui") or tracked.Enabled)
+                and (not tracked:IsA("GuiObject") or tracked.Visible)
+            if isEnabled then
+                local fr = tracked:FindFirstChild("Frame")
+                if fr and fr.Visible then
+                    local hdr = fr:FindFirstChild("header")
+                    if hdr then
+                        if (hdr:IsA("TextLabel") or hdr:IsA("TextButton")) and hdr.Text ~= "" then
+                            return hdr.Text
+                        end
+                        for _, d in ipairs(hdr:GetDescendants()) do
+                            if d:IsA("TextLabel") and d.Text ~= "" then
+                                return d.Text
+                            end
                         end
                     end
                 end
                 local parts = {}
-                for _, d in ipairs(fr:GetDescendants()) do
+                for _, d in ipairs(tracked:GetDescendants()) do
                     if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
                         table.insert(parts, d.Text)
                     end
                 end
-                return table.concat(parts, " ")
+                if #parts > 0 then
+                    return table.concat(parts, " ")
+                end
             end
         end
         return ""
     end
 
+    local function hasRealQuest()
+        local qd = getActiveQuestData()
+        if qd then return true end
+        return Quest.GetQuestText() ~= ""
+    end
+
     function Quest.HasActiveQuest()
-        local _, activeMob = getActiveQuestData()
-        if activeMob or Quest.GetQuestText() ~= "" then
-            questSeenUntil = os.clock() + 1.0
+        if hasRealQuest() then
+            questSeenUntil = os.clock() + 1.5
             return true
         end
-        -- Grace window right after StartQuest or UI flicker while QuestData replicates
-        if os.clock() < questSeenUntil or (os.clock() - lastQuestClaimedAt) < 2.0 then
+        -- Only keep brief flicker buffer AFTER a real quest was already observed
+        if os.clock() < questSeenUntil then
             return true
         end
         return false
@@ -3948,25 +3965,35 @@ do
         if not hrp or not hum or hum.Health <= 0 then return false end
 
         local targetPos = (typeof(questInfo.Pos) == "CFrame") and questInfo.Pos.Position or questInfo.Pos
-        if (targetPos - hrp.Position).Magnitude <= 14 then
+        if (targetPos - hrp.Position).Magnitude <= 10 then
             Nav.TweenManager.CancelTweenOnly()
             Nav.EnsureFloatForce(hrp)
             Nav.TweenManager.QuestClaimCount = Nav.TweenManager.QuestClaimCount + 1
-            lastQuestClaimedAt = os.clock()
-            pcall(function()
-                World.CommF("StartQuest", tostring(questInfo.QuestName), questInfo.Id)
-            end)
-            -- Wait briefly for QuestData / Quest GUI to replicate before moving to mobs
-            local deadline = os.clock() + 1.2
-            while os.clock() < deadline do
-                local _, activeMob = getActiveQuestData()
-                if activeMob or Quest.GetQuestText() ~= "" then
-                    break
+            -- Stand still briefly so Blox Fruits server accepts StartQuest
+            task.wait(0.8)
+            if hasRealQuest() then
+                questSeenUntil = os.clock() + 1.5
+                Nav.TweenManager.QuestClaimCount = math.max(0, Nav.TweenManager.QuestClaimCount - 1)
+                return true
+            end
+            for _ = 1, 2 do
+                if not RealKid.IsAliveRun() or hum.Health <= 0 then break end
+                pcall(function()
+                    World.CommF("StartQuest", tostring(questInfo.QuestName), questInfo.Id)
+                end)
+                local deadline = os.clock() + 1.2
+                while os.clock() < deadline do
+                    if hasRealQuest() then
+                        questSeenUntil = os.clock() + 1.5
+                        Nav.TweenManager.QuestClaimCount = math.max(0, Nav.TweenManager.QuestClaimCount - 1)
+                        return true
+                    end
+                    task.wait(0.1)
                 end
-                task.wait(0.1)
             end
             Nav.TweenManager.QuestClaimCount = math.max(0, Nav.TweenManager.QuestClaimCount - 1)
-            return true
+            -- Only leave NPC once quest is actually active on client
+            return hasRealQuest()
         else
             Nav.ToTarget(CFrame.new(targetPos) * CFrame.new(0, 4, 2), true)
             return false
@@ -4032,7 +4059,7 @@ do
         Nav.ToTarget(targetCF)
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - mob.HumanoidRootPart.Position).Magnitude <= 55 then
+        if hrp and (hrp.Position - mob.HumanoidRootPart.Position).Magnitude <= 75 then
             pcall(function()
                 mob.HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
                 mob.HumanoidRootPart.AssemblyAngularVelocity = Vector3.zero
@@ -5228,7 +5255,7 @@ function RealKid.Modules.BuildStackAndItemsPages(Main, Loader)
         Nav.ToTarget(mob.HumanoidRootPart.CFrame * CFrame.new(0, yOff or 22, 0))
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if hrp and (hrp.Position - mob.HumanoidRootPart.Position).Magnitude <= 55 then
+        if hrp and (hrp.Position - mob.HumanoidRootPart.Position).Magnitude <= 75 then
             mob.HumanoidRootPart.AssemblyLinearVelocity = Vector3.zero
             mob.HumanoidRootPart.AssemblyAngularVelocity = Vector3.zero
             Combat.BringMob(mob)
