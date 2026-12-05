@@ -469,6 +469,7 @@ do
             IgnoreGuiInset = true,
             ResetOnSpawn = false,
             DisplayOrder = 1000,
+            AutoLocalize = false,
         }, parent)
 
         local pill = create("Frame", {
@@ -546,6 +547,7 @@ do
             IgnoreGuiInset = true,
             ResetOnSpawn = false,
             DisplayOrder = 1100,
+            AutoLocalize = false,
         }, parent)
         notiHolder = create("Frame", {
             AnchorPoint = Vector2.new(1, 1),
@@ -625,6 +627,7 @@ do
             ResetOnSpawn = false,
             DisplayOrder = 500,
             ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+            AutoLocalize = false,
         }, parent)
 
         local root = create("Frame", {
@@ -774,6 +777,7 @@ do
             IgnoreGuiInset = true,
             ResetOnSpawn = false,
             DisplayOrder = 550,
+            AutoLocalize = false,
         }, parent)
         local floatBtn = create("TextButton", {
             Position = UDim2.new(0, 18, 0.5, -22),
@@ -3829,11 +3833,9 @@ do
             if title and title.Text ~= "" then
                 return title.Text
             end
-            if container then
-                for _, d in ipairs(container:GetDescendants()) do
-                    if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
-                        return d.Text
-                    end
+            for _, d in ipairs(mainQuest:GetDescendants()) do
+                if d:IsA("TextLabel") and d.Visible and d.Text ~= "" then
+                    return d.Text
                 end
             end
         end
@@ -4220,7 +4222,9 @@ do
 
         -- Default: Level Farm (with smart quest selection)
         local qInfo = Quest.GetBestQuestForLevel(World.GetLevel())
-        if not Quest.HasActiveQuest() then
+        local hasQ = Quest.HasActiveQuest()
+        if not hasQ then
+            RealKid.Genv.__RK_FARM_DEBUG = string.format("NeedQ | %s (%s)", tostring(qInfo and qInfo.QuestName), tostring(qInfo and qInfo.Mob))
             if not Quest.TakeQuest(qInfo) then return end
         end
         local mob = Combat.DetectLevelFarmMob(qInfo.Mob, true)
@@ -4533,7 +4537,7 @@ function RealKid.Modules.BuildCorePages(Main, Loader)
         StatusMoon.SetText("Moon: " .. World.CheckMoon() .. " | " .. World.GetMoonCountdownText())
         StatusAncientOne.SetText("Ancient One: " .. World.CheckAncientOneStatus())
         StatusDraco.SetText("Draco V4: " .. World.CheckAncientOneDracoStatus())
-        StatusFarmDebug.SetText("Farm Debug: " .. tostring(RealKid.Genv.__RK_FARM_DEBUG or ("HasQ=" .. tostring(Quest.HasActiveQuest()))))
+        StatusFarmDebug.SetText("Farm Debug: " .. tostring(RealKid.Genv.__RK_FARM_DEBUG or ("HasQ=" .. tostring(Quest.HasActiveQuest()) .. " | QT=" .. string.sub(Quest.GetQuestText(), 1, 24))))
     end)
 
     local SecServer = PageStatus.CreateSection("Server Controls")
