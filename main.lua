@@ -1,5 +1,5 @@
 --==============================================================================
--- RealKid Hub - Blox Fruits Complete Edition (main.lua)
+-- Trần Hải Phong - Blox Fruits Complete Edition (main.lua)
 -- Clean, standalone, modular Luau hub built with zero external opaque blobs.
 -- Load via: loadstring(game:HttpGet("<RAW_GITHUB_URL>/main.lua"))()
 --==============================================================================
