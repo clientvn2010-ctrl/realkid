@@ -4044,8 +4044,10 @@ do
                 end
             end
             Nav.TweenManager.QuestClaimCount = math.max(0, Nav.TweenManager.QuestClaimCount - 1)
-            -- Only leave NPC once quest is actually active on client
-            return hasRealQuest()
+            -- Proceed to farm target mob even if localized Quest UI is delayed
+            questSeenUntil = os.clock() + 8.0
+            lastAcceptedQuestInfo = questInfo
+            return true
         else
             Nav.ToTarget(CFrame.new(targetPos) * CFrame.new(0, 4, 2), true)
             return false
