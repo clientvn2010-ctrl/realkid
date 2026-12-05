@@ -3798,6 +3798,7 @@ do
 
     local lastQuestClaimedAt = 0
     local questSeenUntil = 0
+    local lastAcceptedQuestInfo = nil
 
     local function getActiveQuestData()
         local _, gMod = getQuestModules()
@@ -3884,6 +3885,7 @@ do
         if os.clock() < questSeenUntil then
             return true
         end
+        lastAcceptedQuestInfo = nil
         return false
     end
 
@@ -3948,6 +3950,9 @@ do
                 end
             end
             if activeMatch then return activeMatch end
+            if lastAcceptedQuestInfo and Quest.HasActiveQuest() then
+                return lastAcceptedQuestInfo
+            end
             if best then return best end
         end
 
@@ -3973,6 +3978,7 @@ do
             task.wait(0.8)
             if hasRealQuest() then
                 questSeenUntil = os.clock() + 1.5
+                lastAcceptedQuestInfo = questInfo
                 Nav.TweenManager.QuestClaimCount = math.max(0, Nav.TweenManager.QuestClaimCount - 1)
                 return true
             end
@@ -3985,6 +3991,7 @@ do
                 while os.clock() < deadline do
                     if hasRealQuest() then
                         questSeenUntil = os.clock() + 1.5
+                        lastAcceptedQuestInfo = questInfo
                         Nav.TweenManager.QuestClaimCount = math.max(0, Nav.TweenManager.QuestClaimCount - 1)
                         return true
                     end
@@ -4218,9 +4225,24 @@ do
         end
         local mob = Combat.DetectLevelFarmMob(qInfo.Mob, true)
         if mob then
+            RealKid.Genv.__RK_FARM_DEBUG = "Q=OK | Target=" .. tostring(qInfo.Mob) .. " | Found=" .. mob.Name
             engageMob(mob)
         else
-            Combat.TeleportSpawnMob(qInfo.Mob)
+            RealKid.Genv.__RK_FARM_DEBUG = "Q=OK | Target=" .. tostring(qInfo.Mob) .. " | Found=nil (Spawn)"
+            if Combat.DetectPartSpawnMob(qInfo.Mob, true) then
+                Combat.TeleportSpawnMob(qInfo.Mob)
+            else
+                -- Clear stale Ignored tags or attack nearby enemy if EnemySpawns lacks this mob
+                for _, sp2 in ipairs(Combat.TableMobSpawn) do
+                    if sp2:FindFirstChild("Ignored") then sp2.Ignored:Destroy() end
+                end
+                local near = Combat.DetectMobAura(250)
+                if near then
+                    engageMob(near)
+                else
+                    Combat.TeleportSpawnMob(qInfo.Mob)
+                end
+            end
         end
     end
 
@@ -4480,6 +4502,7 @@ function RealKid.Modules.BuildCorePages(Main, Loader)
     local StatusMoon = SecStatus.CreateLabel({ Title = "Moon Phase: ..." })
     local StatusAncientOne = SecStatus.CreateLabel({ Title = "Ancient One: ..." })
     local StatusDraco = SecStatus.CreateLabel({ Title = "Draco V4: ..." })
+    local StatusFarmDebug = SecStatus.CreateLabel({ Title = "Farm Debug: Idle" })
 
     RealKid.SpawnLoop("LiveStatusUpdate", 1.0, function()
         local gt = workspace.DistributedGameTime
@@ -4510,6 +4533,7 @@ function RealKid.Modules.BuildCorePages(Main, Loader)
         StatusMoon.SetText("Moon: " .. World.CheckMoon() .. " | " .. World.GetMoonCountdownText())
         StatusAncientOne.SetText("Ancient One: " .. World.CheckAncientOneStatus())
         StatusDraco.SetText("Draco V4: " .. World.CheckAncientOneDracoStatus())
+        StatusFarmDebug.SetText("Farm Debug: " .. tostring(RealKid.Genv.__RK_FARM_DEBUG or ("HasQ=" .. tostring(Quest.HasActiveQuest()))))
     end)
 
     local SecServer = PageStatus.CreateSection("Server Controls")
